@@ -1,0 +1,5 @@
+{
+  "name": "fakoc",
+  "version": "0.1.0",
+  "description": "Pi strip checks for XML documents (typescript, single file, no dependencies)"
+}
