@@ -1,109 +1,106 @@
-# fakoc
+# vufif
 
-fakoc validates XML documents for pi strip and reports problems in a stable, sortable format.
+Small Python command for label schema scan across Dockerfiles, written so the output can be committed and diffed.
 
-Pi strip checks for XML documents (typescript, single file, no dependencies)
+vufif - label schema scan for Dockerfiles, in Python
+
 
 ## Documentation
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-- [Releases](https://github.com/tahuq/fakoc/releases)
-- [Wiki](https://github.com/tahuq/fakoc/wiki)
+- [Usage guide](./USAGE.md): commands, flags and exit codes
+- [Design notes](./DESIGN.md): scope and the decisions behind the output format
+- [FAQ](./FAQ.md): common questions about label schema scan
+- [Changelog](./CHANGELOG.md): what changed in each release
+- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
+- [Releases](https://github.com/gomyx/vufif/releases) and [wiki](https://github.com/gomyx/vufif/wiki)
 
-## The problem
-
-What goes wrong in practice: attribute order is not significant, so canonical form needs sorting; and separately, an XML declaration's encoding must match the actual bytes.
-
-## Setup
+## Getting it
 
 ```sh
-npm install github:tahuq/fakoc
+pip install git+https://github.com/gomyx/vufif
 ```
 
-Zero dependencies; requires Node 20 or newer.
+Single file, standard library only. Works on Python 3.10 or newer.
 
-## Quick start
+## Running it
 
 ```sh
-npx fakoc sample.xml
+python -m vufif sample.docker
 ```
 
 From code:
 
-```ts
-import { run } from "./index";
+```python
+from main import run
 
-process.exitCode = run(["--stop", "sample.xml"]);
+code = run(["--fail-fast", "sample.docker"])
+raise SystemExit(code)
 ```
 
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+Exit codes: 0 clean, 1 findings, 2 unreadable input.
 
-## Command-line options
+## Flags
 
 | Option | Effect |
 |---|---|
-| `--stop` | halt after the first failing check |
-| `--apply` | write fixes to a new file |
-| `--first N` | check only the first N elements |
-| `--json` | emit a JSON array of findings |
-| `--no-output` | only the exit status matters |
+| `--fail-fast` | stop at the first finding |
+| `--silent` | suppress output; rely on the exit code |
+| `--write` | save a repaired copy as <input>.fixed |
+| `--limit N` | inspect at most N instructions |
+| `-` | read from stdin |
 
-## Checks
+## Motivation
 
-- CDATA sections and escaped text are equivalent after parsing.
-- Namespace prefixes are arbitrary; only the URI identifies the namespace.
-- External entities can read local files if the parser resolves them (XXE).
-- Whitespace between elements may or may not be significant.
+It is easy to assume this is solved. It is not: each RUN line creates a layer, so cleanup in a later line does not shrink the image, while a .dockerignore file controls what reaches the build context.
 
-## Common questions
+## What it catches
 
-**Large inputs?**
-It reads elements incrementally, so memory use stays low.
+- The latest tag is mutable and breaks reproducible builds.
+- ADD auto-extracts local tar archives while COPY does not.
+- Shell-form CMD runs under /bin/sh -c and does not receive signals directly.
+- Build arguments declared before FROM are only visible to FROM lines.
 
-**CI friendly?**
-Yes; exit status plus optional JSON.
+## Questions
 
-**Why not a full framework?**
-This is meant to be dropped into a script without adding a dependency tree.
+**Will it modify my Dockerfiles?**
+No. `--write` creates a separate file and leaves the original alone.
 
-**Same input, same output?**
-Yes, byte for byte.
+**Why one file?**
+So it can be vendored into a repo and reviewed in a few minutes.
+
+**Does it work in pipelines?**
+That is the main use. Check the exit code, or parse the ndjson.
+
+**How big can inputs be?**
+Inputs are processed instruction by instruction, so size is bounded by disk, not memory.
 
 
-## Not supported
+## Helping out
 
-Pathological inputs may be slow; correctness wins.
+If it mis-reports something, attach the input; that is all I need.
 
-## Reporting issues
+## Notes on Dockerfiles
 
-Pull requests should add a test that fails before the fix.
+Each RUN line creates a layer, so cleanup in a later line does not shrink the image. A .dockerignore file controls what reaches the build context. The latest tag is mutable and breaks reproducible builds. ADD auto-extracts local tar archives while COPY does not. Shell-form CMD runs under /bin/sh -c and does not receive signals directly. Build arguments declared before FROM are only visible to FROM lines.
 
-## Reference
-
-Attribute order is not significant, so canonical form needs sorting. An XML declaration's encoding must match the actual bytes. CDATA sections and escaped text are equivalent after parsing. Namespace prefixes are arbitrary; only the URI identifies the namespace. External entities can read local files if the parser resolves them (XXE). Whitespace between elements may or may not be significant.
-
-## Example run
+## Sample output
 
 ```
-[FIXABLE] fakoc element=1 attribute order is not significant, so canonical form needs 
-[OK] fakoc element=2 an XML declaration's encoding must match the actual bytes
-[FIXABLE] fakoc element=3 CDATA sections and escaped text are equivalent after parsing
-[WARN] fakoc element=4 namespace prefixes are arbitrary; only the URI identifies th
-[OK] fakoc element=5 external entities can read local files if the parser resolve
-[FIXABLE] fakoc element=6 whitespace between elements may or may not be significant
-[OK] fakoc element=7 attribute order is not significant, so canonical form needs 
-[FIXABLE] fakoc element=8 an XML declaration's encoding must match the actual bytes
+vufif [pass] instruction #1: each RUN line creates a layer, so cleanup in a later line do
+vufif [pass] instruction #2: a .dockerignore file controls what reaches the build context
+vufif [pass] instruction #3: the latest tag is mutable and breaks reproducible builds
+vufif [note] instruction #4: ADD auto-extracts local tar archives while COPY does not
+vufif [pass] instruction #5: shell-form CMD runs under /bin/sh -c and does not receive si
 ```
 
-## How it is tested
+## Tests
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
 
-## Principles
+## Choices made
 
-Stable ordering of results. Everything is a command-line option. Fails closed; options open it up.
+Flags only, no config file. Strict by default, with flags to loosen. Findings go to stdout, diagnostics to stderr.
 
-## Releases
+## History
 
-- 0.1.0 published as a GitHub release.
+- v0.1.0: initial tagged release.
